@@ -26,8 +26,14 @@ function extractProfileFromText(text: string) {
     'tailwind', 'graphql', 'rest api', 'microservices', 'ci/cd', 'linux', 'cybersecurity'
   ];
   const foundSkills = COMMON_SKILLS.filter(skill => {
-    const regex = new RegExp(`\\b${skill}\\b`, 'i');
-    return regex.test(lowerText);
+    try {
+      // Escape special regex characters in skill (like +, #, .)
+      const escapedSkill = skill.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+      const regex = new RegExp(`\\b${escapedSkill}\\b`, 'i');
+      return regex.test(lowerText);
+    } catch (e) {
+      return lowerText.includes(skill);
+    }
   });
   const formattedSkills = foundSkills.map(s => s.charAt(0).toUpperCase() + s.slice(1));
 
@@ -99,15 +105,36 @@ export async function POST(request: NextRequest) {
     let text = '';
 
     // Try PDF first, then DOCX. Handles missing/incorrect file.type from browsers.
-    try {
-      const pdfData = await pdf(buffer);
-      text = pdfData.text;
-    } catch (e) {
+    const fileName = file.name.toLowerCase();
+
+    if (fileName.endsWith('.pdf')) {
+      try {
+        const pdfData = await pdf(buffer);
+        text = pdfData.text;
+      } catch (e) {
+        console.error('PDF parsing error:', e);
+        return NextResponse.json({ error: 'Failed to extract text from PDF. The file may be encrypted, corrupted, or unsupported.' }, { status: 400 });
+      }
+    } else if (fileName.endsWith('.docx')) {
       try {
         const result = await mammoth.extractRawText({ buffer });
         text = result.value;
-      } catch (e2) {
-        return NextResponse.json({ error: 'Failed to extract text. The file may be encrypted, corrupted, or unsupported.' }, { status: 400 });
+      } catch (e) {
+        console.error('DOCX parsing error:', e);
+        return NextResponse.json({ error: 'Failed to extract text from DOCX. The file may be encrypted, corrupted, or unsupported.' }, { status: 400 });
+      }
+    } else {
+      // Fallback: try both if extension is missing or unknown
+      try {
+        const pdfData = await pdf(buffer);
+        text = pdfData.text;
+      } catch (e) {
+        try {
+          const result = await mammoth.extractRawText({ buffer });
+          text = result.value;
+        } catch (e2) {
+          return NextResponse.json({ error: 'Unsupported file type. Please upload a PDF or DOCX file.' }, { status: 400 });
+        }
       }
     }
 

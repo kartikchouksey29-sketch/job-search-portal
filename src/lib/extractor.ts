@@ -29,9 +29,14 @@ export function extractProfileFromText(text: string): CandidateProfile {
 
   // Extract Skills
   const foundSkills = COMMON_SKILLS.filter(skill => {
-    // Regex for exact word match
-    const regex = new RegExp(`\\b${skill}\\b`, 'i');
-    return regex.test(lowerText);
+    try {
+      // Escape special regex characters in skill (like +, #, .)
+      const escapedSkill = skill.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+      const regex = new RegExp(`\\b${escapedSkill}\\b`, 'i');
+      return regex.test(lowerText);
+    } catch (e) {
+      return lowerText.includes(skill);
+    }
   });
 
   // Format skills
