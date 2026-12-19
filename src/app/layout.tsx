@@ -4,6 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Job Search Portal",
   description: "Find your perfect job match with AI-powered resume analysis",
+  viewport: "width=device-width, initial-scale=1",
 };
 
 export default function RootLayout({
