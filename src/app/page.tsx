@@ -1,0 +1,820 @@
+"use client";
+
+import { useState, useCallback } from "react";
+import { Upload, FileText, Search, Filter, X, Briefcase, MapPin, Building2, Award, Loader2, AlertCircle, CheckCircle, ExternalLink } from "lucide-react";
+
+interface ParsedProfile {
+  skills: string[];
+  roles: string[];
+  experience: string;
+  location: string;
+  industry: string;
+  rawText: string;
+}
+
+interface Job {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  source: string;
+  description: string;
+  url: string;
+  industry: string;
+  requiredSkills: string[];
+  experienceLevel: string;
+  matchScore?: number;
+  matchDetails?: MatchDetails;
+}
+
+interface MatchDetails {
+  skills: { score: number; matched: string[]; missing: string[] };
+  role: { score: number; matched: boolean };
+  experience: { score: number; matched: boolean };
+  location: { score: number; matched: boolean };
+  industry: { score: number; matched: boolean };
+  explanation: string;
+}
+
+const WEIGHTS = {
+  skills: 0.40,
+  role: 0.25,
+  experience: 0.20,
+  location: 0.10,
+  industry: 0.05,
+};
+
+const INITIAL_FILTERS = {
+  jobTitle: "",
+  industry: "",
+  location: "",
+  minScore: 0,
+};
+
+const MOCK_JOBS: Job[] = [
+  {
+    id: "1",
+    title: "Senior Software Engineer",
+    company: "TechCorp Solutions",
+    location: "Bangalore, India",
+    source: "Naukri",
+    description: "We are looking for a Senior Software Engineer with 5+ years of experience in React, Node.js, and AWS. Responsibilities include designing scalable web applications, mentoring junior developers, and collaborating with cross-functional teams.",
+    url: "https://www.naukri.com/job-listings-senior-software-engineer-techcorp-solutions-bangalore-123456",
+    industry: "Information Technology",
+    requiredSkills: ["React", "Node.js", "AWS", "TypeScript", "MongoDB", "Docker"],
+    experienceLevel: "5+ years",
+  },
+  {
+    id: "2",
+    title: "Full Stack Developer",
+    company: "Innovate Labs",
+    location: "Mumbai, India",
+    source: "Indeed",
+    description: "Join our dynamic team as a Full Stack Developer. Required: 3+ years experience with Python, Django, React, and PostgreSQL. Experience with CI/CD pipelines and cloud platforms preferred.",
+    url: "https://in.indeed.com/viewjob?jk=fullstack-dev-innovate-labs-mumbai-789012",
+    industry: "Software Development",
+    requiredSkills: ["Python", "Django", "React", "PostgreSQL", "Docker", "Git"],
+    experienceLevel: "3+ years",
+  },
+  {
+    id: "3",
+    title: "Frontend Developer",
+    company: "Creative Digital Agency",
+    location: "Delhi, India",
+    source: "Naukri",
+    description: "Seeking a passionate Frontend Developer with expertise in React, Vue.js, and modern CSS frameworks. 2+ years experience building responsive web applications.",
+    url: "https://www.naukri.com/job-listings-frontend-developer-creative-digital-delhi-345678",
+    industry: "Digital Marketing",
+    requiredSkills: ["React", "Vue.js", "TypeScript", "Tailwind CSS", "HTML5", "CSS3"],
+    experienceLevel: "2+ years",
+  },
+  {
+    id: "4",
+    title: "DevOps Engineer",
+    company: "CloudScale Inc",
+    location: "Hyderabad, India",
+    source: "Indeed",
+    description: "DevOps Engineer needed with strong background in Kubernetes, AWS, Terraform, and CI/CD. 4+ years experience managing cloud infrastructure at scale.",
+    url: "https://in.indeed.com/viewjob?jk=devops-engineer-cloudscale-hyderabad-901234",
+    industry: "Cloud Computing",
+    requiredSkills: ["Kubernetes", "AWS", "Terraform", "Docker", "Jenkins", "Python", "Linux"],
+    experienceLevel: "4+ years",
+  },
+  {
+    id: "5",
+    title: "Data Scientist",
+    company: "Analytics Pro",
+    location: "Pune, India",
+    source: "Naukri",
+    description: "Data Scientist role requiring expertise in Python, Machine Learning, SQL, and data visualization. 3+ years experience building predictive models.",
+    url: "https://www.naukri.com/job-listings-data-scientist-analytics-pro-pune-567890",
+    industry: "Data Science",
+    requiredSkills: ["Python", "Machine Learning", "SQL", "Pandas", "TensorFlow", "Tableau"],
+    experienceLevel: "3+ years",
+  },
+  {
+    id: "6",
+    title: "Backend Developer",
+    company: "FinTech Solutions",
+    location: "Chennai, India",
+    source: "Indeed",
+    description: "Backend Developer with expertise in Java, Spring Boot, and microservices architecture. Experience with PostgreSQL, Redis, and message queues required.",
+    url: "https://in.indeed.com/viewjob?jk=backend-dev-fintech-chennai-234567",
+    industry: "Financial Services",
+    requiredSkills: ["Java", "Spring Boot", "Microservices", "PostgreSQL", "Redis", "Kafka", "Docker"],
+    experienceLevel: "3+ years",
+  },
+  {
+    id: "7",
+    title: "Mobile App Developer",
+    company: "AppWorks Studio",
+    location: "Bangalore, India",
+    source: "Naukri",
+    description: "React Native developer needed for cross-platform mobile applications. 2+ years experience with React Native, TypeScript, and native modules.",
+    url: "https://www.naukri.com/job-listings-mobile-developer-appworks-bangalore-890123",
+    industry: "Mobile Development",
+    requiredSkills: ["React Native", "TypeScript", "Redux", "Firebase", "iOS", "Android"],
+    experienceLevel: "2+ years",
+  },
+  {
+    id: "8",
+    title: "QA Automation Engineer",
+    company: "QualityFirst Tech",
+    location: "Gurgaon, India",
+    source: "Indeed",
+    description: "QA Automation Engineer with experience in Selenium, Cypress, and API testing. Strong programming skills in JavaScript/Python required.",
+    url: "https://in.indeed.com/viewjob?jk=qa-automation-qualityfirst-gurgaon-456789",
+    industry: "Quality Assurance",
+    requiredSkills: ["Selenium", "Cypress", "JavaScript", "Python", "API Testing", "Jenkins", "Git"],
+    experienceLevel: "2+ years",
+  },
+];
+
+export default function Home() {
+  const [step, setStep] = useState<"upload" | "review" | "search">("upload");
+  const [profile, setProfile] = useState<ParsedProfile | null>(null);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"results" | "filters">("results");
+
+  const handleFileUpload = useCallback(async (file: File) => {
+    setIsLoading(true);
+    setError(null);
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const response = await fetch("/api/parse", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || "Failed to parse resume");
+      }
+
+      const data = await response.json();
+      setProfile(data);
+      setStep("review");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload resume");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const handleProfileUpdate = useCallback((field: keyof ParsedProfile, value: any) => {
+    if (profile) {
+      setProfile({ ...profile, [field]: value });
+    }
+  }, [profile]);
+
+  const searchJobs = useCallback(async () => {
+    if (!profile) return;
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile, filters }),
+      });
+
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || "Failed to fetch jobs");
+      }
+
+      const data = await response.json();
+      setJobs(data.jobs);
+      setStep("search");
+      setActiveTab("results");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to search jobs");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [profile, filters]);
+
+  const calculateMatch = (job: Job, profile: ParsedProfile): { score: number; details: MatchDetails } => {
+    const details: MatchDetails = {
+      skills: { score: 0, matched: [], missing: [] },
+      role: { score: 0, matched: false },
+      experience: { score: 0, matched: false },
+      location: { score: 0, matched: false },
+      industry: { score: 0, matched: false },
+      explanation: "",
+    };
+
+    // Skills match (40%)
+    const jobSkillsLower = job.requiredSkills.map(s => s.toLowerCase());
+    const profileSkillsLower = profile.skills.map(s => s.toLowerCase());
+
+    const matchedSkills = jobSkillsLower.filter(js =>
+      profileSkillsLower.some(ps => ps.includes(js) || js.includes(ps))
+    );
+    const missingSkills = jobSkillsLower.filter(js =>
+      !profileSkillsLower.some(ps => ps.includes(js) || js.includes(ps))
+    );
+
+    details.skills.matched = matchedSkills;
+    details.skills.missing = missingSkills;
+    details.skills.score = jobSkillsLower.length > 0 ? (matchedSkills.length / jobSkillsLower.length) * 100 : 0;
+
+    // Role match (25%)
+    const profileRolesLower = profile.roles.map(r => r.toLowerCase());
+    const jobTitleLower = job.title.toLowerCase();
+    const roleMatched = profileRolesLower.some(r =>
+      jobTitleLower.includes(r) || r.includes(jobTitleLower) ||
+      jobTitleLower.split(" ").some(w => r.includes(w) && w.length > 3)
+    );
+    details.role.matched = roleMatched;
+    details.role.score = roleMatched ? 100 : 0;
+
+    // Experience match (20%)
+    const profileExpYears = parseInt(profile.experience.match(/\d+/)?.[0] || "0");
+    const jobExpYears = parseInt(job.experienceLevel.match(/\d+/)?.[0] || "0");
+    const expMatched = profileExpYears >= jobExpYears * 0.8; // 80% threshold
+    details.experience.matched = expMatched;
+    details.experience.score = expMatched ? 100 : Math.max(0, (profileExpYears / Math.max(jobExpYears, 1)) * 100);
+
+    // Location match (10%)
+    const locMatched = profile.location.toLowerCase().includes(job.location.toLowerCase().split(",")[0].toLowerCase()) ||
+      job.location.toLowerCase().includes(profile.location.toLowerCase());
+    details.location.matched = locMatched;
+    details.location.score = locMatched ? 100 : 0;
+
+    // Industry match (5%)
+    const indMatched = profile.industry.toLowerCase() === job.industry.toLowerCase() ||
+      profile.industry.toLowerCase().includes(job.industry.toLowerCase()) ||
+      job.industry.toLowerCase().includes(profile.industry.toLowerCase());
+    details.industry.matched = indMatched;
+    details.industry.score = indMatched ? 100 : 0;
+
+    // Calculate weighted score
+    const score = Math.round(
+      details.skills.score * WEIGHTS.skills +
+      details.role.score * WEIGHTS.role +
+      details.experience.score * WEIGHTS.experience +
+      details.location.score * WEIGHTS.location +
+      details.industry.score * WEIGHTS.industry
+    );
+
+    // Build explanation
+    const parts: string[] = [];
+    if (details.skills.matched.length > 0) {
+      parts.push(`Skills match: ${details.skills.matched.join(", ")} (${details.skills.score.toFixed(0)}%)`);
+    }
+    if (details.skills.missing.length > 0) {
+      parts.push(`Missing skills: ${details.skills.missing.join(", ")}`);
+    }
+    if (details.role.matched) parts.push("Role matches your experience");
+    if (details.experience.matched) parts.push("Experience level meets requirements");
+    if (details.location.matched) parts.push("Location preference matches");
+    if (details.industry.matched) parts.push("Industry preference matches");
+
+    details.explanation = parts.join(". ");
+
+    return { score, details };
+  };
+
+  const filteredJobs = jobs
+    .map(job => {
+      const { score, details } = calculateMatch(job, profile!);
+      return { ...job, matchScore: score, matchDetails: details };
+    })
+    .filter(job => {
+      if (filters.minScore > 0 && (job.matchScore || 0) < filters.minScore) return false;
+      if (filters.jobTitle && !job.title.toLowerCase().includes(filters.jobTitle.toLowerCase())) return false;
+      if (filters.industry && !job.industry.toLowerCase().includes(filters.industry.toLowerCase())) return false;
+      if (filters.location && !job.location.toLowerCase().includes(filters.location.toLowerCase())) return false;
+      return true;
+    })
+    .sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0));
+
+  const removeDuplicates = (jobs: Job[]): Job[] => {
+    const seen = new Set<string>();
+    return jobs.filter(job => {
+      const key = `${job.title.toLowerCase()}-${job.company.toLowerCase()}-${job.location.toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  const uniqueJobs = removeDuplicates(filteredJobs);
+
+  if (step === "upload") {
+    return (
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-12 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-2xl mx-auto">
+          <div className="text-center mb-10">
+            <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-4">Job Search Portal</h1>
+            <p className="text-lg text-gray-600 dark:text-gray-300">
+              Upload your resume to find personalized job matches
+            </p>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 border border-gray-200 dark:border-gray-700">
+            <div className="text-center">
+              <Upload className="mx-auto h-16 w-16 text-gray-400 mb-6" />
+              <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mb-2">
+                Upload Your Resume
+              </h2>
+              <p className="text-gray-600 dark:text-gray-400 mb-6">
+                Supported formats: PDF, DOCX (Max 5MB)
+              </p>
+
+              <label className="relative cursor-pointer">
+                <input
+                  type="file"
+                  accept=".pdf,.docx"
+                  onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
+                  className="sr-only"
+                  disabled={isLoading}
+                />
+                <div className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-8 hover:border-primary-500 dark:hover:border-primary-500 transition-colors">
+                  <FileText className="mx-auto h-12 w-12 text-gray-400 mb-4" />
+                  <p className="text-gray-600 dark:text-gray-300">
+                    Drag and drop your resume here, or click to browse
+                  </p>
+                  {isLoading && (
+                    <div className="mt-4 flex items-center justify-center gap-2">
+                      <Loader2 className="h-5 w-5 animate-spin text-primary-600" />
+                      <span className="text-primary-600">Processing...</span>
+                    </div>
+                  )}
+                </div>
+              </label>
+
+              {error && (
+                <div className="mt-6 p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-2 text-red-700 dark:text-red-300">
+                  <AlertCircle className="h-5 w-5 flex-shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "review") {
+    return (
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto">
+          <div className="flex items-center justify-between mb-8">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Review Profile</h1>
+              <p className="text-gray-600 dark:text-gray-400 mt-1">
+                Verify and edit extracted information before searching
+              </p>
+            </div>
+            <button
+              onClick={() => setStep("upload")}
+              className="text-primary-600 hover:text-primary-700 flex items-center gap-1"
+            >
+              <X className="h-4 w-4" />
+              Upload Different Resume
+            </button>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
+            <div className="p-6 border-b border-gray-200 dark:border-gray-700">
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+                Extracted Information
+              </h2>
+            </div>
+
+            <div className="p-6 space-y-6">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Skills (comma separated)
+                </label>
+                <textarea
+                  value={profile?.skills.join(", ") || ""}
+                  onChange={(e) => handleProfileUpdate("skills", e.target.value.split(",").map(s => s.trim()).filter(Boolean))}
+                  rows={3}
+                  className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  placeholder="React, Node.js, TypeScript, AWS..."
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Previous Roles (comma separated)
+                </label>
+                <textarea
+                  value={profile?.roles.join(", ") || ""}
+                  onChange={(e) => handleProfileUpdate("roles", e.target.value.split(",").map(s => s.trim()).filter(Boolean))}
+                  rows={2}
+                  className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  placeholder="Software Engineer, Senior Developer, Tech Lead..."
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Years of Experience
+                  </label>
+                  <input
+                    type="text"
+                    value={profile?.experience || ""}
+                    onChange={(e) => handleProfileUpdate("experience", e.target.value)}
+                    className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                    placeholder="e.g., 5 years"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Preferred Location
+                  </label>
+                  <input
+                    type="text"
+                    value={profile?.location || ""}
+                    onChange={(e) => handleProfileUpdate("location", e.target.value)}
+                    className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                    placeholder="e.g., Bangalore, India"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Industry Preference
+                </label>
+                <input
+                  type="text"
+                  value={profile?.industry || ""}
+                  onChange={(e) => handleProfileUpdate("industry", e.target.value)}
+                  className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  placeholder="e.g., Information Technology"
+                />
+              </div>
+
+              <div className="pt-4 border-t border-gray-200 dark:border-gray-700">
+                <button
+                  onClick={searchJobs}
+                  disabled={isLoading}
+                  className="w-full py-3 px-6 bg-primary-600 text-white font-semibold rounded-lg hover:bg-primary-700 focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                      Searching Jobs...
+                    </>
+                  ) : (
+                    <>
+                      <Search className="h-5 w-5" />
+                      Find Matching Jobs
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            <div className="flex items-center gap-4">
+              <h1 className="text-xl font-bold text-gray-900 dark:text-white">Job Search Portal</h1>
+              <span className="px-2 py-1 text-xs font-medium bg-primary-100 text-primary-800 dark:bg-primary-900 dark:text-primary-200 rounded-full">
+                POC Demo
+              </span>
+            </div>
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => setStep("upload")}
+                className="text-gray-600 dark:text-gray-300 hover:text-primary-600 dark:hover:text-primary-400 text-sm font-medium flex items-center gap-1"
+              >
+                <Upload className="h-4 w-4" />
+                New Resume
+              </button>
+              <button
+                onClick={() => setStep("review")}
+                className="text-gray-600 dark:text-gray-300 hover:text-primary-600 dark:hover:text-primary-400 text-sm font-medium flex items-center gap-1"
+              >
+                <FileText className="h-4 w-4" />
+                Edit Profile
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="flex flex-col lg:flex-row gap-8">
+          <aside className="lg:w-64 flex-shrink-0">
+            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6 sticky top-24">
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Filters</h2>
+                <button
+                  onClick={() => setFilters(INITIAL_FILTERS)}
+                  className="text-sm text-primary-600 hover:text-primary-700"
+                >
+                  Reset
+                </button>
+              </div>
+
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Job Title
+                  </label>
+                  <input
+                    type="text"
+                    value={filters.jobTitle}
+                    onChange={(e) => setFilters({ ...filters, jobTitle: e.target.value })}
+                    placeholder="e.g., Software Engineer"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Industry
+                  </label>
+                  <input
+                    type="text"
+                    value={filters.industry}
+                    onChange={(e) => setFilters({ ...filters, industry: e.target.value })}
+                    placeholder="e.g., Information Technology"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Location
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={filters.location}
+                      onChange={(e) => setFilters({ ...filters, location: e.target.value })}
+                      placeholder="e.g., Bangalore"
+                      className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                    />
+                    {filters.location && (
+                      <button
+                        onClick={() => setFilters({ ...filters, location: "" })}
+                        className="px-2 py-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                        title="Clear location filter"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Minimum Match Score: {filters.minScore}%
+                  </label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={filters.minScore}
+                    onChange={(e) => setFilters({ ...filters, minScore: parseInt(e.target.value) })}
+                    className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-primary-600"
+                  />
+                </div>
+
+                <div className="pt-4 border-t border-gray-200 dark:border-gray-700">
+                  <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-3">Your Profile</h3>
+                  <div className="space-y-2 text-sm">
+                    <p className="text-gray-600 dark:text-gray-400"><strong>Skills:</strong> {profile?.skills.slice(0, 5).join(", ")}{(profile?.skills.length || 0) > 5 ? "..." : ""}</p>
+                    {profile?.location && (
+                      <button
+                        onClick={() => setFilters({ ...filters, location: profile.location })}
+                        className="text-gray-600 dark:text-gray-400 hover:text-primary-600 dark:hover:text-primary-400 underline decoration-dotted cursor-pointer"
+                      >
+                        <strong>Location:</strong> {profile.location}
+                      </button>
+                    )}
+                    <p className="text-gray-600 dark:text-gray-400"><strong>Experience:</strong> {profile?.experience}</p>
+                    <p className="text-gray-600 dark:text-gray-400"><strong>Industry:</strong> {profile?.industry}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <div className="flex-1 min-w-0">
+            <div className="mb-6 flex items-center justify-between">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+                  Job Matches
+                </h2>
+                <p className="text-gray-600 dark:text-gray-400 mt-1">
+                  {uniqueJobs.length} job{uniqueJobs.length !== 1 ? "s" : ""} found
+                  {filters.minScore > 0 && (
+                    <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-primary-100 text-primary-800 dark:bg-primary-900 dark:text-primary-200 rounded">
+                      Min {filters.minScore}% match
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {error && (
+              <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-2 text-red-700 dark:text-red-300">
+                <AlertCircle className="h-5 w-5 flex-shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {uniqueJobs.length === 0 ? (
+              <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-12 text-center">
+                <Search className="mx-auto h-16 w-16 text-gray-400 mb-4" />
+                <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">No Jobs Found</h3>
+                <p className="text-gray-600 dark:text-gray-400 mb-6">
+                  Try adjusting your filters or lowering the minimum match score.
+                </p>
+                <button
+                  onClick={() => setFilters(INITIAL_FILTERS)}
+                  className="text-primary-600 hover:text-primary-700 font-medium"
+                >
+                  Reset All Filters
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {uniqueJobs.map((job) => (
+                  <JobCard key={job.id} job={job} filters={filters} setFilters={setFilters} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function JobCard({ job, filters, setFilters }: { job: Job; filters: { location: string; jobTitle: string; industry: string; minScore: number }; setFilters: React.Dispatch<React.SetStateAction<typeof INITIAL_FILTERS>> }) {
+  const score = job.matchScore || 0;
+  const details = job.matchDetails;
+  const scoreColor = score >= 80 ? "text-green-600 dark:text-green-400" : score >= 60 ? "text-yellow-600 dark:text-yellow-400" : "text-red-600 dark:text-red-400";
+  const scoreBg = score >= 80 ? "bg-green-100 dark:bg-green-900/30" : score >= 60 ? "bg-yellow-100 dark:bg-yellow-900/30" : "bg-red-100 dark:bg-red-900/30";
+  const [expanded, setExpanded] = useState(false);
+
+  const handleLocationClick = () => {
+    setFilters({ ...filters, location: job.location.split(",")[0].trim() });
+  };
+
+  return (
+    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
+      <div className="p-6">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-4">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-2">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white truncate">{job.title}</h3>
+              <span className={`px-2 py-1 text-xs font-medium rounded-full ${scoreBg} ${scoreColor}`}>
+                {score}% Match
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600 dark:text-gray-400 mb-2">
+              <span className="flex items-center gap-1">
+                <Building2 className="h-4 w-4" /> {job.company}
+              </span>
+              <span
+                onClick={handleLocationClick}
+                className="flex items-center gap-1 cursor-pointer hover:text-primary-600 dark:hover:text-primary-400 underline decoration-dotted"
+                title="Click to filter by this location"
+              >
+                <MapPin className="h-4 w-4" /> {job.location}
+              </span>
+              <span className="flex items-center gap-1">
+                <Award className="h-4 w-4" /> {job.source}
+              </span>
+              <span className="flex items-center gap-1">
+                <Briefcase className="h-4 w-4" /> {job.industry}
+              </span>
+            </div>
+          </div>
+          <button
+            onClick={() => window.open(job.url, "_blank", "noopener,noreferrer")}
+            className="flex-shrink-0 px-4 py-2 bg-primary-600 text-white font-medium rounded-lg hover:bg-primary-700 focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 transition-colors flex items-center gap-2"
+          >
+            <ExternalLink className="h-4 w-4" />
+            Apply
+          </button>
+        </div>
+
+        <p className="text-gray-600 dark:text-gray-300 text-sm mb-4 line-clamp-3">{job.description}</p>
+
+        <button
+          onClick={() => setExpanded(!expanded)}
+          className="w-full flex items-center justify-between text-sm font-medium text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 py-2"
+        >
+          <span>Match Details</span>
+          <span className="transform transition-transform" style={{ transform: expanded ? "rotate(180deg)" : "rotate(0deg)" }}>▼</span>
+        </button>
+
+        {expanded && details && (
+          <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+              <MatchScoreCard label="Skills" score={details.skills.score} weight={40} matched={details.skills.matched.length > 0} />
+              <MatchScoreCard label="Role" score={details.role.score} weight={25} matched={details.role.matched} />
+              <MatchScoreCard label="Experience" score={details.experience.score} weight={20} matched={details.experience.matched} />
+              <MatchScoreCard label="Location" score={details.location.score} weight={10} matched={details.location.matched} />
+              <MatchScoreCard label="Industry" score={details.industry.score} weight={5} matched={details.industry.matched} />
+            </div>
+
+            {details.skills.matched.length > 0 && (
+              <div>
+                <h4 className="text-sm font-medium text-gray-900 dark:text-white mb-2 flex items-center gap-2">
+                  <CheckCircle className="h-4 w-4 text-green-600" />
+                  Matched Skills
+                </h4>
+                <div className="flex flex-wrap gap-2">
+                  {details.skills.matched.map((skill) => (
+                    <span key={skill} className="px-2 py-1 text-xs bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 rounded-full">
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {details.skills.missing.length > 0 && (
+              <div>
+                <h4 className="text-sm font-medium text-gray-900 dark:text-white mb-2 flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 text-yellow-600" />
+                  Missing Skills
+                </h4>
+                <div className="flex flex-wrap gap-2">
+                  {details.skills.missing.map((skill) => (
+                    <span key={skill} className="px-2 py-1 text-xs bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300 rounded-full">
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
+              <h4 className="text-sm font-medium text-gray-900 dark:text-white mb-2">Score Explanation</h4>
+              <p className="text-sm text-gray-600 dark:text-gray-400">{details.explanation}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MatchScoreCard({ label, score, weight, matched }: { label: string; score: number; weight: number; matched: boolean }) {
+  return (
+    <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4 text-center">
+      <div className="text-2xl font-bold text-gray-900 dark:text-white">{score.toFixed(0)}%</div>
+      <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{label} ({weight}%)</div>
+      <div className="h-2 bg-gray-200 dark:bg-gray-600 rounded-full overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all ${
+            matched ? "bg-green-500" : score > 50 ? "bg-yellow-500" : "bg-red-500"
+          }`}
+          style={{ width: `${score}%` }}
+        />
+      </div>
+    </div>
+  );
+}
